@@ -1,0 +1,7 @@
+{
+  "name": "quote-from-file",
+  "match": {
+    "message_contains": "quote"
+  },
+  "reply_file": "replies/quote.txt"
+}

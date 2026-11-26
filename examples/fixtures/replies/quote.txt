@@ -1,0 +1,1 @@
+Small tests should be boring: same status, same bytes, no network. This reply lives in a text fixture so it can be reviewed and changed without touching Python code.

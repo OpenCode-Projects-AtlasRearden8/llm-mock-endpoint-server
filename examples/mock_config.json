@@ -1,0 +1,26 @@
+{
+  "host": "127.0.0.1",
+  "port": 8080,
+  "default_model": "mock-gpt-4o-mini",
+  "models": ["mock-gpt-4o-mini", "mock-gpt-4o"],
+  "reply": "Hello from the local mock server. This reply is canned, deterministic, and used no model or API key.",
+  "chunk_size": 12,
+  "chunk_delay_ms": 15,
+  "delay_ms": 0,
+  "log_file": "requests.jsonl",
+  "fixtures_dir": "fixtures",
+  "rules": [
+    {
+      "name": "friendly-greeting",
+      "match": {
+        "message_contains": "hello"
+      },
+      "reply": "Hi! This greeting came from a rule in examples/mock_config.json. Try asking about a quote, a rate limit, or a slow stream.",
+      "usage": {
+        "prompt_tokens": 11,
+        "completion_tokens": 21,
+        "total_tokens": 32
+      }
+    }
+  ]
+}

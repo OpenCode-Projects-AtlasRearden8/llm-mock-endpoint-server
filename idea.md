@@ -1,0 +1,6 @@
+Problem: A developer adding an LLM feature to a small invoicing app cannot run the app's test suite in CI, because every chat-completion test currently needs a paid OpenAI key and a live model, so contributors without credentials skip those tests and streaming/429 bugs reach production.
+Who: Python and JavaScript developers building apps that call the OpenAI API, especially maintainers of small open-source projects and their CI pipelines.
+Today: They patch HTTP calls with ad hoc mocks or replay recorded cassettes, re-implementing OpenAI's SSE chunk shape, rate-limit errors, and token-usage fields in every project; or they install Ollama and a multi-gigabyte model, which is slow and gives different output on every run.
+Alternatives: vcrpy and responses replay recorded HTTP but do not generate configurable SSE token streams, per-chunk delays, or a rule-based 429 response; Ollama runs a real local model but requires large downloads, CPU/GPU time, and nondeterministic output that makes assertions brittle.
+Why this wins: One zero-dependency Python process serves a deterministic OpenAI-compatible chat endpoint on localhost with canned replies, explicit stream chunks, delay/error/usage rules, JSONL request logs, and reusable fixture files, so tests stay offline, fast, and identical for every contributor without keys or model downloads.
+VERDICT: BUILD

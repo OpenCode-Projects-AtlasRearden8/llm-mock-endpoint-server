@@ -1,0 +1,14 @@
+{
+  "name": "rate-limit",
+  "match": {
+    "message_contains": "please rate limit"
+  },
+  "delay_ms": 10,
+  "error": {
+    "status": 429,
+    "type": "rate_limit_error",
+    "message": "Mock rate limit reached. Retry after one second.",
+    "code": "rate_limit_exceeded",
+    "retry_after": 1
+  }
+}

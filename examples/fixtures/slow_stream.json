@@ -1,0 +1,14 @@
+{
+  "name": "slow-stream",
+  "match": {
+    "message_contains": "stream slowly"
+  },
+  "reply": "This sentence arrives in small pieces so a streaming client can be exercised without waiting on a real model.",
+  "chunk_size": 8,
+  "chunk_delay_ms": 40,
+  "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 22,
+    "total_tokens": 31
+  }
+}
