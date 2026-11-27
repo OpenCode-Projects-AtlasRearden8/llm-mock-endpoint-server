@@ -1,8 +1,13 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
 *.jsonl
+*.py[cod]
+*.pyc
+.DS_Store
+.env
+.env.*
+.pytest_cache/
 .smoke/
 .venv/
+__pycache__/
+dist/*.tmp
+node_modules/
 venv/
-.DS_Store
