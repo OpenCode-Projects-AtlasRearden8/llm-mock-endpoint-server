@@ -12,7 +12,7 @@
 - JSONL request logging with request IDs, status, duration, model, stream flag, prompt/reply previews, and error text.
 - CLI overrides for host, port, reply, delays, chunk size, log file, fixture directory, and quiet mode.
 - Loopback-only bind enforcement for `127.0.0.1`, `localhost`, and `::1`.
-- Example config and four working fixtures, including a rate limit, a slow stream, and a reply loaded from a text file.
+- Example config and three fixture rules, including a rate limit, a slow stream, and a reply loaded from a text file.
 - README usage commands, MIT LICENSE with the required Asdale Dynamics, LLC copyright line, and test suite.
 
 ## How to run
@@ -39,14 +39,17 @@ python3 -m pytest -q
 
 ## Verification
 
-- `python3 -m pytest -q` -> **20 passed** in about 6.7 seconds. Tests use only loopback sockets and temporary directories; no network, model, or API key.
+- `python3 -m pytest -q -W error` -> **25 passed** in under 10 seconds on the final run. Tests use only loopback sockets and temporary directories; no network, model, or API key. The IPv6 test skips only when the host lacks IPv6 loopback support.
+- Coverage includes canned replies, SSE chunks and usage, delays, rule errors, global errors, fixture loading and filename order, reply files, JSONL logging for POST and GET, request validation, HTTP keep-alive reuse, IPv4/IPv6 loopback binding, and rejection of non-loopback hosts.
 - `python3 -m compileall -q llm_mock tests` -> passed with no syntax errors.
+- All four example JSON files parse as valid JSON.
 - Manual CLI smoke test against `examples/mock_config.json` on port 18080:
   - Non-stream greeting returned HTTP 200 with the greeting rule and usage `11/21/32`.
-  - Streamed slow reply returned SSE chunks, a `finish_reason: "stop"` chunk, usage `9/22/31`, and `data: [DONE]`.
+  - Streamed slow reply returned 18 SSE `data:` events, a `finish_reason: "stop"` chunk, usage `9/22/31`, and `data: [DONE]`.
   - Rate-limit request returned HTTP 429 with `Retry-After: 1` and the configured OpenAI-style error body.
   - JSONL log contained all three requests with expected status, model, stream flag, previews, and error text.
 - `python3 -m llm_mock --help` and `python3 -m llm_mock --version` both work.
+- `::1` binding was previously broken by the default IPv4 socket family; `MockHTTPServer` now selects `AF_INET6` for colon-containing hosts, and a passing IPv6 test verifies it.
 
 ## Known gaps
 

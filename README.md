@@ -6,6 +6,10 @@ Send a request, get the same canned reply every time. You can also make it strea
 
 Built by [Asdale Dynamics, LLC](https://dylanasdale.github.io) as a small, local-first tool for people learning and shipping AI software.
 
+## In plain English
+
+A mock server is a stand-in for a real API. It does not generate new text; it returns replies you planned in advance. Because the reply is planned, a test can compare against exact text without paying for a model or waiting on a network call. You can also tell the mock to act tired: send a chunk slowly, return a rate limit, or report a specific token count.
+
 ## Why this exists
 
 Tests for LLM features often need a paid API key and a live model. That makes CI slow, flaky, and unavailable to contributors without credentials. Recording HTTP cassettes helps, but cassettes do not explain how to simulate a token stream, a rate limit, or a delay.
@@ -17,6 +21,17 @@ This server gives you one predictable process that speaks the same request and r
 - Python 3.10 or newer.
 - No runtime dependencies. Only the standard library is used.
 - `pytest` is needed to run the test suite.
+
+## Project layout
+
+```text
+llm_mock/              Server, config parser, and CLI
+examples/              Runnable config, fixtures, and a text reply
+tests/                 Pytest suite, all offline
+README.md              Usage and configuration reference
+STATUS.md              Build and verification notes
+LICENSE                MIT license
+```
 
 ## Usage
 
@@ -128,6 +143,30 @@ python3 -m llm_mock --reply "Everything is fine." --chunk-size 5 --port 8080
 
 Use `python3 -m llm_mock --help` to see all command-line overrides.
 
+### 8. Point an existing app at the mock
+
+Many OpenAI clients read these environment variables:
+
+```bash
+export OPENAI_BASE_URL="http://127.0.0.1:8080/v1"
+export OPENAI_API_KEY="local-mock-only"
+```
+
+Run your app's tests in that same shell. The key is ignored by the mock; it only needs to be non-empty for clients that require one.
+
+## What the example config demonstrates
+
+The server checks the last user message. With `examples/mock_config.json` running, these requests show the included behaviors:
+
+| Message contains | Result |
+| --- | --- |
+| `hello` | Greeting rule from `examples/mock_config.json` |
+| `quote` | Reply loaded from `examples/fixtures/replies/quote.txt` |
+| `please rate limit` | HTTP 429 error with `Retry-After: 1` |
+| `stream slowly` | SSE chunks with a 40 ms delay between chunks |
+
+Rules are checked in order, so a message that matches two rules uses the earlier one.
+
 ## Supported endpoints
 
 | Method | Path | Purpose |
@@ -145,6 +184,8 @@ The response `id` uses a deterministic counter, for example `chatcmpl-mock-00000
 
 Start from [examples/mock_config.json](examples/mock_config.json). Unknown keys are rejected so typos do not silently change behavior. Relative paths in a config file are resolved from that file's directory.
 
+The config below is self-contained. Save it as `my_mock.json` in the repository root, then run `python3 -m llm_mock --config my_mock.json`.
+
 ```json
 {
   "host": "127.0.0.1",
@@ -157,7 +198,6 @@ Start from [examples/mock_config.json](examples/mock_config.json). Unknown keys 
   "chunk_size": 12,
   "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
   "log_file": "requests.jsonl",
-  "fixtures_dir": "fixtures",
   "rules": [
     {
       "name": "billing-question",
@@ -179,6 +219,8 @@ Start from [examples/mock_config.json](examples/mock_config.json). Unknown keys 
   ]
 }
 ```
+
+To keep rules in separate files instead, add `"fixtures_dir": "my-fixtures"` and create that directory. See [Fixture files](#fixture-files).
 
 ### Top-level fields
 
@@ -275,6 +317,15 @@ Set `log_file` to get one JSON line per request, including health checks:
 ```
 
 Prompts and replies in the log are shortened to 160 characters. Streaming requests are logged after the stream finishes, with `stream` set to `true` and the full reply used for the preview.
+
+## Troubleshooting
+
+- **Address already in use:** another process owns port 8080. Start with `--port 8081` or stop the other server.
+- **`fixtures directory does not exist`:** `fixtures_dir` is resolved relative to the config file. Create the directory or use an absolute path.
+- **The client gets 404:** the SDK base URL must include `/v1`; for this server that is `http://127.0.0.1:8080/v1`.
+- **A stream looks stuck in curl:** use `curl -N` so curl does not buffer the SSE lines.
+- **`No module named pytest`:** install the test runner with `python3 -m pip install pytest`.
+- **The example config created a log file:** that is `examples/requests.jsonl`. It is ignored by git and safe to delete.
 
 ## Compatibility notes
 

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import http.client
 import json
+import socket
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+import pytest
 
 from llm_mock import Config, MockError, Rule, load_config
 
@@ -102,7 +106,10 @@ def wait_for_log(path: Path, count: int, timeout: float = 3) -> list[dict[str, A
                 line for line in path.read_text(encoding="utf-8").splitlines() if line
             ]
             if len(lines) >= count:
-                return [json.loads(line) for line in lines]
+                try:
+                    return [json.loads(line) for line in lines]
+                except json.JSONDecodeError:
+                    pass
         time.sleep(0.01)
     raise AssertionError(f"expected at least {count} log line(s) in {path}")
 
@@ -128,6 +135,59 @@ def test_health_models_and_index(run_mock):
     missing = get(mock.url("/nope"))
     assert missing.status == 404
     assert missing.json()["error"]["code"] == "unknown_path"
+
+
+def test_http_connection_is_reused_for_two_requests(run_mock):
+    mock = run_mock(Config(reply="kept alive"))
+    connection = http.client.HTTPConnection(
+        "127.0.0.1", mock.server.server_port, timeout=3
+    )
+    try:
+        for prompt in ("first", "second"):
+            body = json.dumps(
+                {"messages": [{"role": "user", "content": prompt}]}
+            )
+            connection.request(
+                "POST",
+                "/v1/chat/completions",
+                body,
+                {"Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            payload = json.loads(response.read())
+            assert response.status == 200
+            assert payload["choices"][0]["message"]["content"] == "kept alive"
+    finally:
+        connection.close()
+
+
+@pytest.mark.skipif(not socket.has_ipv6, reason="IPv6 is not available")
+def test_ipv6_loopback_binding(run_mock):
+    probe = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    try:
+        probe.bind(("::1", 0))
+    except OSError:
+        pytest.skip("IPv6 loopback is not available")
+    finally:
+        probe.close()
+
+    mock = run_mock(Config(host="::1", reply="ipv6 reply"))
+    connection = http.client.HTTPConnection(
+        "::1", mock.server.server_port, timeout=3
+    )
+    try:
+        connection.request(
+            "POST",
+            "/v1/chat/completions",
+            json.dumps({"messages": [{"role": "user", "content": "hi"}]}),
+            {"Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        assert response.status == 200
+        assert payload["choices"][0]["message"]["content"] == "ipv6 reply"
+    finally:
+        connection.close()
 
 
 def test_chat_completion_uses_canned_reply_and_usage(run_mock):
@@ -374,6 +434,61 @@ def test_error_rule_returns_openai_error_and_retry_after(run_mock):
     assert "[DONE]" not in stream_response.text
 
 
+def test_global_error_config(run_mock):
+    mock = run_mock(
+        Config(
+            error=MockError(
+                status=503,
+                message="Mock is in maintenance.",
+                type="server_error",
+                code="maintenance",
+                retry_after=5,
+            )
+        )
+    )
+    response = post_json(
+        mock.url("/v1/chat/completions"),
+        {"messages": [{"role": "user", "content": "any request"}]},
+    )
+    assert response.status == 503
+    assert response.headers["retry-after"] == "5"
+    assert response.json()["error"] == {
+        "message": "Mock is in maintenance.",
+        "type": "server_error",
+        "param": None,
+        "code": "maintenance",
+    }
+
+
+def test_fixture_files_load_in_filename_order(run_mock, tmp_path):
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "a-first.json").write_text(
+        json.dumps(
+            {
+                "match": {"message_contains": "fixture order"},
+                "reply": "first fixture",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (fixtures / "b-second.json").write_text(
+        json.dumps(
+            {
+                "match": {"message_contains": "fixture order"},
+                "reply": "second fixture",
+            }
+        ),
+        encoding="utf-8",
+    )
+    mock = run_mock(Config(fixtures_dir=str(fixtures)))
+    response = post_json(
+        mock.url("/v1/chat/completions"),
+        {"messages": [{"role": "user", "content": "fixture order please"}]},
+    )
+    assert response.json()["choices"][0]["message"]["content"] == "first fixture"
+
+
 def test_example_config_loads_fixtures(run_mock):
     config = load_config(ROOT / "examples" / "mock_config.json")
     config.log_file = None
@@ -426,7 +541,22 @@ def test_example_config_loads_fixtures(run_mock):
 
 def test_request_logging_writes_jsonl(run_mock, tmp_path):
     log_path = tmp_path / "requests.jsonl"
-    config = Config(reply="x" * 200, log_file=str(log_path))
+    config = Config(
+        reply="x" * 200,
+        log_file=str(log_path),
+        rules=[
+            Rule(
+                name="logged-error",
+                message_contains="limit",
+                error=MockError(
+                    status=429,
+                    message="Logged rate limit.",
+                    type="rate_limit_error",
+                    code="rate_limit_exceeded",
+                ),
+            )
+        ],
+    )
     mock = run_mock(config)
     url = mock.url("/v1/chat/completions")
     response = post_json(
@@ -462,6 +592,30 @@ def test_request_logging_writes_jsonl(run_mock, tmp_path):
     records = wait_for_log(log_path, 2)
     assert records[1]["stream"] is True
     assert records[1]["status"] == 200
+
+    error_response = post_json(
+        url,
+        {"messages": [{"role": "user", "content": "limit this"}]},
+    )
+    assert error_response.status == 429
+    records = wait_for_log(log_path, 3)
+    assert records[2]["status"] == 429
+    assert records[2]["error"] == "Logged rate limit."
+
+
+def test_health_requests_are_logged(run_mock, tmp_path):
+    log_path = tmp_path / "health.jsonl"
+    mock = run_mock(Config(log_file=str(log_path)))
+    response = get(mock.url("/health"))
+    assert response.status == 200
+    records = wait_for_log(log_path, 1)
+    record = records[0]
+    assert record["method"] == "GET"
+    assert record["path"] == "/health"
+    assert record["status"] == 200
+    assert record["model"] is None
+    assert record["stream"] is False
+    assert record["response_preview"] == "ok"
 
 
 def test_invalid_requests_return_openai_errors(run_mock):

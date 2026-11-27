@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_mock import Config, ConfigError, load_config
+from llm_mock import Config, ConfigError, create_server, load_config
 from llm_mock.cli import main
 
 
@@ -107,6 +107,9 @@ def test_non_loopback_host_is_rejected(tmp_path):
 
     with pytest.raises(ConfigError, match="loopback"):
         Config(host="192.168.1.10").validate()
+
+    with pytest.raises(ConfigError, match="loopback"):
+        create_server(Config(host="0.0.0.0"))
 
 
 def test_missing_fixtures_directory_is_rejected(tmp_path):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
+import socket
 import sys
 import threading
 import time
@@ -90,6 +91,8 @@ class MockHTTPServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], config: Config) -> None:
         self.config = config
         self.state = ServerState(config)
+        host = str(address[0])
+        self.address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
         super().__init__(address, MockRequestHandler)
 
 
